@@ -1,0 +1,35 @@
+name: Windows preview package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-preview.yml
+      - dist/package-windows.ps1
+      - src/**
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Create unsigned Windows x64 MSIX
+        shell: pwsh
+        run: ./dist/package-windows.ps1 -OutputDirectory artifacts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-x64-preview
+          path: |
+            artifacts/*.msix
+            artifacts/*.msix.sha256
+          if-no-files-found: error
