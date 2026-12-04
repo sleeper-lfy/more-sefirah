@@ -1,0 +1,55 @@
+name: Publish Windows preview
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the Windows package built for this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id=$(gh run list --workflow windows-preview.yml --branch main \
+            --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$run_id" ]]; then
+            echo "No successful Windows package build exists for $GITHUB_SHA" >&2
+            exit 1
+          fi
+          gh run download "$run_id" -n windows-x64-preview --dir artifacts
+      - name: Verify checksum and publish GitHub prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          package="More-Sefirah-$version-windows-x64-unsigned.msix"
+          (
+            cd artifacts
+            sha256sum --check --strict "$package.sha256"
+          )
+          cat > release-notes.md <<'NOTES'
+          ## Windows 11 x64 预览版
+
+          - 修复 scrcpy 3.3.3 打开 Android 应用时的 `unknown option -- x` 错误。
+          - 检测 scrcpy 支持的弹性显示参数。旧版自动使用普通虚拟显示。
+
+          这是独立身份的未签名 MSIX 预览包。下载 MSIX 后，在管理员 PowerShell 中运行以下命令：
+
+          ```powershell
+          Add-AppxPackage -Path .\More-Sefirah-3.2.1-windows-x64-unsigned.msix -AllowUnsigned
+          ```
+          NOTES
+          gh release create "$GITHUB_REF_NAME" "artifacts/$package" "artifacts/$package.sha256" \
+            --verify-tag --prerelease --title "More Sefirah $version Windows 11 x64 Preview" \
+            --notes-file release-notes.md
